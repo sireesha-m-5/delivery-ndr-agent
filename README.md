@@ -27,6 +27,10 @@ Webhook: set `WEBHOOK_SECRET`, then register `https://<your-app>/api/webhooks/tm
 ## Check against the real sandbox (do this first)
 `python -m scripts.live_smoke` runs one conversation per reason code and prints what the TMS recorded.
 
+## Verify a deployment
+`python -m scripts.verify_deploy https://your-app.onrender.com` pulls real NDRs, runs one chat and checks the TMS
+accepted the re-attempt.
+
 ## Deploy
 `render.yaml` and `Dockerfile` are included. Run **one instance**. Without a persistent disk (Render's free
 plan), conversations and opt-outs are lost on restart, so attach a disk and set `DB_PATH` for real use.
@@ -58,6 +62,10 @@ about Rs 0.66 per rescue, before provider fees and LLM cost.
 - **Idempotency.** The key is derived from tenant, AWB, action, payload and change count, stored before the
   call, and reused on every retry. A newer request supersedes an older pending one.
 - **Rate limit.** 30 requests/min per TMS key, so a busy key makes replies wait rather than fail.
+
+## Public demo page
+`PUBLIC_DEMO=1` serves `/demo`: anyone can open a delivery and chat as its customer, which writes to the sandbox.
+Operator actions still need the console token. Never enable it with real customer data.
 
 ## Test hooks
 `ENABLE_EVAL_HOOKS=1` enables `POST /api/eval/conversations` and `.../{id}/messages`.

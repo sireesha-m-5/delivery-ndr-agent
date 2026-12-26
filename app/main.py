@@ -1,4 +1,4 @@
-import asyncio, hmac, logging, time
+import asyncio, hmac, logging, re, time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -19,6 +19,10 @@ STATIC = Path(__file__).parent / "static"
 class Start(BaseModel):
     awb: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     tms_api_key: str | None = None
+
+
+class ConsoleStart(BaseModel):
+    awb: str = ""
 
 
 class Msg(BaseModel):
@@ -42,14 +46,53 @@ def create_app(settings=None, client_factory=None):
             await agent.start(awb, key, ndr=ndr)
             return True
 
-    async def poll_once():
-        started = 0
+    job = {"state": "idle", "found": 0, "started": 0, "skipped": 0, "failed": 0, "message": ""}
+    tasks = set()
+
+    def describe(e):
+        if e.status in (401, 403):
+            return "The TMS rejected the API key. Check TMS_API_KEY in your host settings."
+        if e.status == 429:
+            return "The TMS rate limit (30 requests a minute) was hit. Wait a minute and try again."
+        if e.status is None or e.status >= 500:
+            return f"The TMS did not respond after several retries ({e.status or 'network error'}). Try again."
+        return f"The TMS rejected the request (HTTP {e.status})."
+
+    async def pull():
         async for ndr in agent.client(settings.tms_key).ndr_pages():
-            if await ingest(ndr):
-                started += 1
-            if started >= settings.start_batch:
+            job["found"] += 1
+            try:
+                job["started" if await ingest(ndr) else "skipped"] += 1
+            except Exception as e:  # one bad record must not stop the rest
+                job["failed"] += 1
+                log.error("could not start a chat: %s: %s", type(e).__name__, e)
+            if job["started"] >= settings.start_batch:
                 break
-        return started
+
+    async def run_pull():
+        try:
+            await asyncio.wait_for(pull(), 180)
+            job["state"] = "done"
+            if not job["found"]:
+                job["message"] = "The TMS returned no open NDR records."
+            else:
+                job["message"] = (f"Read {job['found']} open NDRs: started {job['started']} new chats, "
+                                  f"{job['skipped']} already had one, {job['failed']} failed.")
+        except TMSError as e:
+            job["state"], job["message"] = "error", describe(e)
+        except asyncio.TimeoutError:
+            job["state"], job["message"] = "error", f"Timed out after 3 minutes; {job['started']} chats started."
+        except Exception as e:
+            log.error("pull failed: %s: %s", type(e).__name__, e)
+            job["state"], job["message"] = "error", f"Unexpected error ({type(e).__name__}). See the server log."
+
+    def start_pull():
+        """One pull at a time, in the background, so no browser request has to wait for it."""
+        if job["state"] != "running":
+            job.update(state="running", found=0, started=0, skipped=0, failed=0, message="")
+            task = asyncio.create_task(run_pull())
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
 
     async def worker():
         last_poll = 0
@@ -59,7 +102,7 @@ def create_app(settings=None, client_factory=None):
                 agent.send_reminders(settings.reminder_minutes * 60)
                 if settings.poll_seconds and settings.tms_key and time.time() - last_poll >= settings.poll_seconds:
                     last_poll = time.time()
-                    await poll_once()
+                    start_pull()
             except Exception as e:
                 log.error("worker error: %s: %s", type(e).__name__, e)
             await asyncio.sleep(15)
@@ -101,10 +144,10 @@ def create_app(settings=None, client_factory=None):
     if settings.eval_hooks:
         @app.post("/api/eval/conversations")
         async def eval_start(body: Start):
-            key = body.tms_api_key or settings.tms_key
-            if not key:
+            # Never fall back to the server's own key: this route has no login.
+            if not body.tms_api_key:
                 raise HTTPException(400, "tms_api_key required")
-            c, out = await start(body.awb, key)
+            c, out = await start(body.awb, body.tms_api_key)
             return {"conversation_id": c["id"], "messages": wrap(out)}
 
         @app.post("/api/eval/conversations/{cid}/messages")
@@ -139,7 +182,21 @@ def create_app(settings=None, client_factory=None):
     # ---------- console ----------
     @app.get("/")
     def root():
-        return RedirectResponse("/console")
+        return RedirectResponse("/demo" if settings.public_demo else "/console")
+
+    if settings.public_demo:
+        @app.get("/demo")
+        def demo_page():
+            return FileResponse(STATIC / "demo.html")
+
+        @app.get("/api/demo/conversations")
+        def demo_list():
+            # Only the server's own sandbox chats (never those of a test caller's key), and no names or phones.
+            rows = db.run("""SELECT id, awb, reason, language, status, outcome FROM conversations
+                             WHERE tenant=? ORDER BY status!='open', awb LIMIT 100""",
+                          (tenant_of(settings.tms_key),))
+            return [{**{k: r[k] for k in ("awb", "reason", "language", "status", "outcome")},
+                     "chat_path": f"/chat/{r['id']}"} for r in rows]
 
     @app.get("/console")
     def console_page():
@@ -204,21 +261,39 @@ def create_app(settings=None, client_factory=None):
         return {"ok": True}
 
     @app.post("/api/console/start", dependencies=[Depends(auth)])
-    async def console_start(body: Start):
-        key = body.tms_api_key or settings.tms_key
+    async def console_start(body: ConsoleStart):
+        awb, key = body.awb.strip(), settings.tms_key
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", awb):
+            raise HTTPException(400, "Enter a valid AWB (letters and numbers only).")
         if not key:
-            raise HTTPException(400, "set TMS_API_KEY")
-        c, _ = await start(body.awb, key)
-        return summary(c)
+            raise HTTPException(400, "TMS_API_KEY is not set in your host settings.")
+        async def find_or_start():
+            async with locks.setdefault("ingest:" + awb, asyncio.Lock()):
+                row = db.one("SELECT id FROM conversations WHERE tenant=? AND awb=? ORDER BY created DESC",
+                             (tenant_of(key), awb))
+                return bool(row), db.conversation(row["id"]) if row else (await agent.start(awb, key))[0]
+        try:
+            existing, c = await asyncio.wait_for(find_or_start(), 60)
+        except LookupError:
+            raise HTTPException(404, f"No NDR for {awb} under this TMS key. Each key has its own AWB numbers.")
+        except TMSError as e:
+            if e.status == 404:
+                raise HTTPException(404, f"The TMS does not know AWB {awb} under this key.")
+            raise HTTPException(502, describe(e))
+        except asyncio.TimeoutError:
+            raise HTTPException(504, "The TMS is slow or the rate limit is full. Try again in a minute.")
+        return {**summary(c), "existing": existing, "chat_path": f"/chat/{c['id']}"}
 
     @app.post("/api/console/poll", dependencies=[Depends(auth)])
     async def console_poll():
         if not settings.tms_key:
-            raise HTTPException(400, "set TMS_API_KEY")
-        try:
-            return {"started": await poll_once()}
-        except TMSError:
-            raise HTTPException(502, "TMS request failed")
+            raise HTTPException(400, "TMS_API_KEY is not set in your host settings.")
+        start_pull()
+        return job
+
+    @app.get("/api/console/poll", dependencies=[Depends(auth)])
+    def console_poll_status():
+        return job
 
     return app
 

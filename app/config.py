@@ -14,6 +14,8 @@ class Settings:
         self.tms_key = os.getenv("TMS_API_KEY", "")
         self.db_path = os.getenv("DB_PATH", str(ROOT / "data" / "agent.db"))
         self.eval_hooks = flag("ENABLE_EVAL_HOOKS")
+        # Lists chats for anyone, without login. For sandbox demos only: never with real customer data.
+        self.public_demo = flag("PUBLIC_DEMO")
         self.console_token = os.getenv("CONSOLE_TOKEN") or secrets.token_urlsafe(12)
         self.console_token_generated = not os.getenv("CONSOLE_TOKEN")
         self.webhook_secret = os.getenv("WEBHOOK_SECRET", "")

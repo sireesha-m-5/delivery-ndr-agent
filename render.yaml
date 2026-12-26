@@ -5,6 +5,7 @@ services:
     plan: free
     envVars:
       - {key: ENABLE_EVAL_HOOKS, value: "0"}
+      - {key: PUBLIC_DEMO, value: "1"}
       - {key: CONSOLE_TOKEN, sync: false}
       - {key: TMS_API_KEY, sync: false}
       - {key: LLM_PROVIDER, sync: false}

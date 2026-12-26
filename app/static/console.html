@@ -17,7 +17,7 @@ tbody tr{cursor:pointer}tbody tr:hover,tr.sel{background:#eef4ff}
 .m.customer{background:#d9fdd3;margin-left:30px}.m.operator{background:#fff1cc}
 #tl{font-size:12px;color:#566273;overflow-wrap:anywhere}
 </style></head><body>
-<header><h1>NDR ops console</h1><input id="token" type="password" placeholder="Console token"><button id="login">Sign in</button><input id="awb" placeholder="AWB"><button id="start">Start chat</button><button id="poll">Pull open NDRs</button></header>
+<header><h1>NDR ops console</h1><input id="token" type="password" placeholder="Console token"><button id="login">Sign in</button><button id="logout">Sign out</button><input id="awb" placeholder="AWB"><button id="start">Start chat</button><button id="poll">Pull open NDRs</button></header>
 <div id="status" role="status" style="padding:10px 16px 0;font-weight:600">Enter your console token and press Sign in.</div>
 <div id="metrics"></div>
 <main><section><div class="filters" id="filters"></div><table><thead><tr><th>AWB</th><th>Reason</th><th>Lang</th><th>Status</th><th>Outcome</th><th>Flags</th></tr></thead><tbody id="rows"></tbody></table></section>
@@ -29,9 +29,13 @@ const $=id=>document.getElementById(id);let token=sessionStorageGet(),sel=null;
 function sessionStorageGet(){try{const h=new URLSearchParams(location.hash.slice(1)).get('token');
 if(h){history.replaceState(null,'',location.pathname);try{localStorage.setItem('t',h)}catch{}return h}
 return localStorage.getItem('t')||''}catch{return''}}
-async function api(path,opt={}){const r=await fetch('/api/console/'+path,{...opt,headers:{'x-console-token':token,'content-type':'application/json'}});
+async function api(path,opt={}){let r;
+try{r=await fetch('/api/console/'+path,{...opt,signal:AbortSignal.timeout(90000),headers:{'x-console-token':token,'content-type':'application/json'}})}
+catch(e){throw Error(e.name==='TimeoutError'?'The server took too long to answer. Try again.':'Could not reach the server. It may be waking up; try again in a minute.')}
 if(r.status===401)throw Error(token?'Wrong console token. Use the CONSOLE_TOKEN value from your host settings.':'Enter your console token and press Sign in.');
-if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.detail||r.status)}return r.json()}
+const body=await r.json().catch(()=>null);
+if(!r.ok){const d=body&&body.detail;throw Error(typeof d==='string'?d:Array.isArray(d)?d.map(x=>x.msg).join('; '):'Server error (HTTP '+r.status+').')}
+if(body===null)throw Error('The server sent an invalid reply.');return body}
 function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text??'';if(cls)e.className=cls;return e}
 const F={status:['open','awaiting','closed','human'],outcome:['reattempt_scheduled','address_updated','prepaid','rto_confirmed','opted_out','closed_abuse'],reason:['unreachable','address','refused','not_ordered','cod','future'],language:['en','hinglish','hi','ta']};
 for(const [k,v] of Object.entries(F)){const s=el('select');s.id='f_'+k;s.append(new Option('All '+k,''));v.forEach(x=>s.append(new Option(x,x)));s.onchange=refresh;$('filters').append(s)}
@@ -43,18 +47,25 @@ const p=new URLSearchParams([...Object.keys(F),'q'].map(k=>[k,$('f_'+k).value]))
 const [m,rows]=await Promise.all([api('metrics'),api('conversations?'+p)]);
 $('metrics').replaceChildren(...[['Contacted',m.contacted],['Replied',m.replied],['Resolved',m.resolved],['Rescued',m.rescued_pct+'%'],['RTO confirmed',m.rto_confirmed],['Avg min to resolve',m.avg_minutes_to_resolve??'–'],['Writes pending',m.pending_writes]].map(([a,b])=>{const d=el('div',a,'k');d.prepend(el('b',b));return d}));
 $('rows').replaceChildren(...rows.map(r=>{const tr=el('tr','',r.id===sel?'sel':'');[r.awb,r.reason,r.language,r.status,r.outcome||'–',r.flags.join(', ')].forEach(v=>tr.append(el('td',v)));tr.onclick=()=>{sel=r.id;refresh()};return tr}));
-if(sel){const c=await api('conversations/'+sel);$('head').textContent=`${c.awb} · ${c.phone} · ${c.status}`;
+if(sel){const c=await api('conversations/'+sel);$('head').textContent=`${c.awb} · ${c.phone} · ${c.status} · ID ${c.id}`;
 $('chat').replaceChildren(...c.messages.map(x=>el('div',x.text,'m '+x.sender)));$('actions').hidden=false;$('link').href='/chat/'+sel;
 $('tl').replaceChildren(...c.timeline.map(e=>el('div',`${new Date(e.ts*1000).toLocaleString()} · ${e.type} ${e.detail}`)))}
 if(failed){failed=false;say('Connected.')}
 }catch(e){failed=true;say(e.message)}}
-async function act(fn){say('Working…');try{say(await fn()||'Done.')}catch(e){say(e.message)}refresh()}
+async function act(fn){const buttons=[$('start'),$('poll'),$('take'),$('release'),$('send')];buttons.forEach(b=>b.disabled=true);say('Working…');
+try{const out=await fn();$('status').replaceChildren(...[].concat(out||'Done.'))}catch(e){say(e.message)}finally{buttons.forEach(b=>b.disabled=false)}refresh()}
 $('login').onclick=()=>{token=$('token').value.trim();try{localStorage.setItem('t',token)}catch{}failed=true;say(token?'Signing in…':'Enter your console token and press Sign in.');refresh()};
+$('logout').onclick=()=>{try{localStorage.removeItem('t')}catch{}location.replace(location.pathname);if(!location.hash)location.reload()};
 $('token').onkeydown=e=>{if(e.key==='Enter')$('login').onclick()};
-$('take').onclick=()=>act(()=>api(`conversations/${sel}/takeover`,{method:'POST'}));
-$('release').onclick=()=>act(()=>api(`conversations/${sel}/takeover?release=true`,{method:'POST'}));
-$('send').onclick=()=>act(async()=>{const text=$('reply').value.trim();if(!text)return;await api(`conversations/${sel}/messages`,{method:'POST',body:JSON.stringify({text})});$('reply').value=''});
-$('start').onclick=()=>act(()=>api('start',{method:'POST',body:JSON.stringify({awb:$('awb').value.trim()})}));
-$('poll').onclick=()=>act(async()=>{const n=(await api('poll',{method:'POST'})).started;return n?'Started '+n+' new chats.':'No new NDRs: they already have chats.'});
+$('take').onclick=()=>act(async()=>{await api(`conversations/${sel}/takeover`,{method:'POST'});return 'You have taken over this chat.'});
+$('release').onclick=()=>act(async()=>{await api(`conversations/${sel}/takeover?release=true`,{method:'POST'});return 'Handed back to the agent.'});
+$('send').onclick=()=>act(async()=>{const text=$('reply').value.trim();if(!text)return 'Type a reply first.';await api(`conversations/${sel}/messages`,{method:'POST',body:JSON.stringify({text})});$('reply').value='';return 'Sent.'});
+$('start').onclick=()=>act(async()=>{const awb=$('awb').value.trim();if(!awb)return 'Type an AWB first, or click a row in the table.';
+const c=await api('start',{method:'POST',body:JSON.stringify({awb})});sel=c.id;
+const a=el('a',location.origin+c.chat_path);a.href=c.chat_path;a.target='_blank';
+return [`${c.existing?'Chat already exists':'Chat started'} for ${c.awb}. Status: ${c.status}. Conversation ID: ${c.id}. Customer link: `,a]});
+$('poll').onclick=()=>act(async()=>{let job=await api('poll',{method:'POST'});
+for(let i=0;job.state==='running'&&i<100;i++){say(`Pulling… read ${job.found}, started ${job.started}.`);await new Promise(r=>setTimeout(r,2000));job=await api('poll');refresh()}
+return job.state==='running'?'Still running. New chats will appear in the table.':job.message});
 if(token){failed=true;refresh()}setInterval(refresh,4000);
 </script></body></html>
