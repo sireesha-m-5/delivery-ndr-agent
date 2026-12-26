@@ -1,0 +1,5 @@
+{
+  "default": {"tone": "friendly", "languages": ["en", "hinglish", "hi", "ta"],
+              "allowed_actions": ["reattempt", "address", "prepaid", "rto"], "confirm_before_write": true},
+  "example-no-prepaid": {"name": "Example Brand", "tone": "formal", "allowed_actions": ["reattempt", "address", "rto"]}
+}

@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: dellivery-ndr-agent
+    runtime: docker
+    plan: free
+    envVars:
+      - {key: ENABLE_EVAL_HOOKS, value: "1"}
+      - {key: CONSOLE_TOKEN, sync: false}
+      - {key: TMS_API_KEY, sync: false}
+      - {key: LLM_PROVIDER, sync: false}
+      - {key: LLM_API_KEY, sync: false}
+      - {key: LLM_MODEL, sync: false}
+      - {key: LLM_BASE_URL, sync: false}
