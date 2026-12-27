@@ -162,7 +162,9 @@ class Agent:
         self.db.add_message(cid, "customer", text)
         self.db.event(c["tenant"], c["awb"], "customer_message")
         u = nlu.understand(text)
-        u = await nlu.llm_understand(self.settings, text, [c["data"].get("name")], u)
+        # Address chats never go to the model: a reply there is likely to be an address.
+        if not (c["reason"] == "address" or c["data"].get("partial_address")):
+            u = await nlu.llm_understand(self.settings, text, [c["data"].get("name")], u)
         if u["language"] in brand_config(c["brand"])["languages"]:
             c["language"] = u["language"]
         out = []

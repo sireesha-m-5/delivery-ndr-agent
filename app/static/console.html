@@ -23,7 +23,7 @@ body:not(.in) #metrics,body:not(.in) main,body:not(.in) #awb,body:not(.in) #star
 <div id="metrics"></div>
 <main><section><div class="filters" id="filters"></div><table><thead><tr><th>AWB</th><th>Reason</th><th>Lang</th><th>Status</th><th>Outcome</th><th>Flags</th></tr></thead><tbody id="rows"></tbody></table></section>
 <section><div id="head">Select a conversation.</div><div id="chat"></div>
-<div class="filters" id="actions" hidden><button id="take">Take over</button><button id="release">Hand back to agent</button><a id="link" target="_blank">Customer chat</a>
+<div class="filters" id="actions" hidden><button id="take">Take over</button><button id="release">Hand back to agent</button><a id="link">Customer chat</a>
 <input id="reply" placeholder="Reply as operator" style="flex:1"><button id="send">Send</button></div><h4>Timeline</h4><div id="tl"></div></section></main>
 <script>
 const $=id=>document.getElementById(id);let token=sessionStorageGet(),sel=null;
@@ -64,7 +64,7 @@ $('release').onclick=()=>act(async()=>{await api(`conversations/${sel}/takeover?
 $('send').onclick=()=>act(async()=>{const text=$('reply').value.trim();if(!text)return 'Type a reply first.';await api(`conversations/${sel}/messages`,{method:'POST',body:JSON.stringify({text})});$('reply').value='';return 'Sent.'});
 $('start').onclick=()=>act(async()=>{const awb=$('awb').value.trim();if(!awb)return 'Type an AWB first, or click a row in the table.';
 const c=await api('start',{method:'POST',body:JSON.stringify({awb})});sel=c.id;
-const a=el('a',location.origin+c.chat_path);a.href=c.chat_path;a.target='_blank';
+const a=el('a',location.origin+c.chat_path);a.href=c.chat_path;
 return [`${c.existing?'Chat already exists':'Chat started'} for ${c.awb}. Status: ${c.status}. Conversation ID: ${c.id}. Customer link: `,a]});
 $('poll').onclick=()=>act(async()=>{let job=await api('poll',{method:'POST'});
 for(let i=0;job.state==='running'&&i<100;i++){say(`Pulling… read ${job.found}, started ${job.started}.`);await new Promise(r=>setTimeout(r,2000));job=await api('poll');refresh()}

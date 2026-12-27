@@ -4,7 +4,8 @@ services:
     runtime: docker
     plan: free
     envVars:
-      - {key: ENABLE_EVAL_HOOKS, value: "0"}
+      # "1" while the cohort's automated tests run (the brief requires it); "0" afterwards
+      - {key: ENABLE_EVAL_HOOKS, value: "1"}
       - {key: PUBLIC_DEMO, value: "1"}
       - {key: CONSOLE_TOKEN, sync: false}
       - {key: TMS_API_KEY, sync: false}

@@ -18,7 +18,7 @@ function el(tag,text){const e=document.createElement(tag);e.textContent=text??''
 let all=[];
 function draw(){const q=$('q').value.trim().toLowerCase();const rows=all.filter(r=>r.awb.toLowerCase().includes(q));
 $('rows').replaceChildren(...rows.map(r=>{const tr=el('tr');[r.awb,WHY[r.reason]||r.reason,r.language,r.outcome||r.status].forEach(v=>tr.append(el('td',v)));
-const a=el('a','Chat as customer');a.href=r.chat_path;a.target='_blank';const td=el('td');td.append(a);tr.append(td);return tr}));
+const a=el('a','Chat as customer');a.href=r.chat_path;const td=el('td');td.append(a);tr.append(td);return tr}));
 $('status').textContent=all.length?(rows.length?'':'No delivery matches that AWB.'):'No chats yet. The team needs to pull open NDRs first.'}
 async function load(){try{const r=await fetch('/api/demo/conversations');if(!r.ok)throw 0;all=await r.json();draw()}catch{$('status').textContent='Could not load. The server may be waking up; retrying.'}}
 $('q').oninput=draw;load();setInterval(load,5000);

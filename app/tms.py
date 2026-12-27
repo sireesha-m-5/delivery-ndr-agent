@@ -71,7 +71,8 @@ class TMSClient:
                 elif r.status_code >= 500:
                     last = TMSError("server error", r.status_code)
                 else:
-                    raise TMSError(f"{method} {path} rejected: {r.text[:200]}", r.status_code, retryable=False)
+                    # The response body is left out: it can echo names or addresses into logs.
+                    raise TMSError(f"{method} {path} rejected", r.status_code, retryable=False)
             log.warning("%s %s attempt %d failed: %s", method, path, attempt + 1, last)
             if attempt + 1 < attempts:
                 await self.sleep(delay)
