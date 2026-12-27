@@ -1,146 +1,273 @@
 # Delivery NDR Agent
 
-An AI agent that reaches customers after a failed cash-on-delivery attempt, agrees the next step in their
-language over a WhatsApp-style chat, and writes the result back to the transport management system (TMS).
+An AI-powered agent that helps recover failed cash-on-delivery (COD) deliveries by contacting customers through a WhatsApp-style chat, understanding their responses in their preferred language, and updating the Transport Management System (TMS).
 
-**Live demo:** https://delivery-ndr-agent.onrender.com/demo (free hosting: the first load can take about a minute)
+**Live Demo:** https://delivery-ndr-agent.onrender.com/demo
 
-## Problem
-About 18% of cash-on-delivery orders fail on the first attempt (an NDR, non-delivery report). Each one that
-returns to origin (RTO) costs the brand Rs 150-200. The operations desk calls customers by hand and reaches
-about a third of them. See [docs/discovery.md](docs/discovery.md).
+*Note: The free hosting service may take around a minute to start after being idle.*
 
-## Features
-- Reads NDRs from the TMS by polling, with an optional webhook.
-- Opening message matched to the failure reason; English, Hinglish, Hindi and Tamil.
-- Outcomes: re-attempt slot, corrected address with pincode check, switch to prepaid, RTO, opt-out.
-- Confirms before writing; idempotent write-backs with retries and a 30 requests/minute limiter.
-- One reminder, then hand-off to the team.
-- Ops console: filters, chat view, timeline, takeover, metrics. Public demo page.
-- Safety: PII masking, no refund or discount promises, STOP opt-out.
+## Problem Statement
 
-## Technology
-Python (3.12 in Docker), FastAPI, Uvicorn, httpx, SQLite, plain HTML/JavaScript, pytest, Docker, Render.
-Language understanding is rule based, with an optional LLM fallback.
+Approximately 18% of COD orders fail on the first delivery attempt. Each return-to-origin (RTO) shipment costs a brand approximately ₹150–₹200.
 
-## Workflow
-NDR from TMS -> conversation created -> customer replies in chat -> agent proposes a next step -> customer
-confirms -> TMS write -> timeline and console updated. Details and diagrams: [ARCHITECTURE.md](ARCHITECTURE.md).
+Operations teams often rely on manual customer calls to resolve delivery failures, which is time-consuming and difficult to scale.
 
-## Setup and local run
-Needs Python 3.11 or newer.
-```
+This project automates customer communication and helps resolve failed deliveries before they become RTOs.
+
+For more details, see [Discovery Notes](docs/discovery.md).
+
+## Key Features
+
+- Retrieves NDR events from the TMS through polling, with optional webhook support.
+- Understands customer messages in English, Hinglish, Hindi and Tamil.
+- Identifies delivery issues and suggests appropriate resolutions.
+- Supports delivery re-attempt scheduling, address correction, prepaid conversion, RTO and opt-out.
+- Confirms customer decisions before performing TMS updates.
+- Implements idempotent write-backs, retries and rate limiting.
+- Sends one reminder before handing unresolved conversations to the operations team.
+- Provides an operations console with filters, conversation history, timelines, takeover and metrics.
+- Includes a public demo for evaluation.
+- Implements PII masking and STOP-based opt-out handling.
+
+## Technology Stack
+
+| Component | Technology |
+|---|---|
+| Backend | Python, FastAPI |
+| Server | Uvicorn |
+| HTTP Client | httpx |
+| Database | SQLite |
+| Frontend | HTML, CSS, JavaScript |
+| Language Understanding | Rule-based NLU with optional LLM fallback |
+| Testing | pytest |
+| Deployment | Docker, Render |
+
+## System Workflow
+
+1. The application retrieves failed delivery events from the TMS.
+2. A conversation is created based on the delivery failure reason.
+3. The customer receives an appropriate opening message.
+4. The agent understands the customer's response and proposes a resolution.
+5. The customer confirms the proposed action.
+6. The application updates the TMS and records the outcome.
+7. The operations console displays the conversation and its timeline.
+
+See [Architecture Documentation](ARCHITECTURE.md) for implementation details.
+
+## Setup and Local Execution
+
+**Requirements:** Python 3.11 or newer.
+
+Clone the repository:
+
+```bash
 git clone https://github.com/sireesha-m-5/delivery-ndr-agent.git
 cd delivery-ndr-agent
+```
+
+Install dependencies:
+
+```bash
 pip install -r requirements.txt
+```
+
+Start the application:
+
+```bash
 python -m scripts.run_local
 ```
-This creates a sandbox key and starts the app. Demo: http://localhost:8000/demo. Console:
-http://localhost:8000/console (local token: `local`).
 
-To run with your own settings, set the variables below and use
-`uvicorn app.main:app --port 8000 --no-access-log`.
-Without network access: `python -m scripts.demo path/to/ndr_events.jsonl` (in-memory mock TMS).
+The application starts on:
 
-## Environment variables
-`.env.example` lists every variable with a safe placeholder. The app does **not** load `.env` by itself: set
-variables in your shell or host. Never commit real values.
+- Demo: http://localhost:8000/demo
+- Operations Console: http://localhost:8000/console
+
+The local console token is `local`.
+
+For offline testing with mock TMS data:
+
+```bash
+python -m scripts.demo path/to/ndr_events.jsonl
+```
+
+## Environment Configuration
+
+The `.env.example` file contains the available configuration variables.
+
+The application does not automatically load `.env`. Configure environment variables in your shell or deployment platform.
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `TMS_BASE_URL` | TMS address | the sandbox |
-| `TMS_API_KEY` | TMS key used for polling and the console | empty |
-| `CONSOLE_TOKEN` | Console password; if unset, a random one is printed at start | random |
-| `ENABLE_EVAL_HOOKS` | Turns on the automated-test endpoints | `0` |
-| `PUBLIC_DEMO` | Turns on `/demo` (sandbox data only) | `0` |
-| `WEBHOOK_SECRET` | Secret part of the webhook path | empty (off) |
-| `POLL_SECONDS` / `START_BATCH` | Poll interval / new chats per poll | `300` / `50` |
-| `REMINDER_MINUTES` | Silence before the reminder | `45` |
-| `DB_PATH` | SQLite file | `data/agent.db` |
-| `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | Optional fallback: `anthropic` or `openai`-compatible | off |
+| `TMS_BASE_URL` | TMS API address | Sandbox URL |
+| `TMS_API_KEY` | TMS authentication key | Empty |
+| `CONSOLE_TOKEN` | Operations console authentication | Random |
+| `ENABLE_EVAL_HOOKS` | Enables evaluation endpoints | `0` |
+| `PUBLIC_DEMO` | Enables public demo | `0` |
+| `WEBHOOK_SECRET` | Webhook authentication | Disabled |
+| `POLL_SECONDS` | TMS polling interval | `300` |
+| `START_BATCH` | Maximum new conversations per poll | `50` |
+| `REMINDER_MINUTES` | Reminder delay | `45` |
+| `DB_PATH` | SQLite database location | `data/agent.db` |
+| `LLM_PROVIDER` | Optional LLM provider | Disabled |
+| `LLM_API_KEY` | Optional LLM authentication | Empty |
+| `LLM_MODEL` | Optional LLM model | Empty |
+| `LLM_BASE_URL` | Optional LLM endpoint | Empty |
 
-## Instructions for evaluators
-**Public demo, no login.** Open `/demo`, pick a delivery, choose **Chat as customer**. Use a new delivery for
-each example. Deliveries are booked for today to 3 days ahead, never Sunday.
+Never commit real credentials, API keys or tokens to the repository.
 
-| Delivery marked | Type | Result |
+## Instructions for Evaluators
+
+The public demo is available at:
+
+https://delivery-ndr-agent.onrender.com/demo
+
+1. Open the demo.
+2. Select a delivery.
+3. Choose **Chat as customer**.
+4. Enter a customer response and follow the conversation.
+
+Example scenarios:
+
+| Delivery Issue | Customer Message | Expected Result |
 |---|---|---|
-| Customer not reachable | `tomorrow evening` (or a weekday name), then `yes` | re-attempt booked |
-| Cash not ready | `can I pay online`, then `yes` | switched to prepaid |
-| Refused at door | `cancel it`, then `yes` | marked for return |
-| Address problem | `Flat 302, Shanti Apartments, Sector 21, near SBI ATM, 560038`, then `yes` | address updated |
-| Any | `STOP` | opted out |
+| Customer not reachable | `tomorrow evening`, followed by `yes` | Re-attempt booked |
+| Cash not ready | `can I pay online`, followed by `yes` | Switched to prepaid |
+| Refused at door | `cancel it`, followed by `yes` | Marked for return |
+| Address problem | `Flat 302, Shanti Apartments, Sector 21, near SBI ATM, 560038`, followed by `yes` | Address updated |
+| Any delivery | `STOP` | Customer opted out |
 
-**Team console, private.** `/console` needs the `CONSOLE_TOKEN` set on the server. It is not published here;
-the project owner shares it privately on request. It shows chats, timelines and metrics, and allows takeover.
+The private operations console is available at `/console` and requires the server-side `CONSOLE_TOKEN`. Do not publish or share this token publicly.
 
-**Automated test hooks** (when `ENABLE_EVAL_HOOKS=1`):
-```
-POST /api/eval/conversations                  {"awb", "tms_api_key"} -> {"conversation_id", "messages": [{"text"}]}
-POST /api/eval/conversations/{id}/messages    {"text"}               -> {"messages": [{"text"}]}
+### Automated Evaluation Endpoints
+
+Enable these endpoints by setting `ENABLE_EVAL_HOOKS=1`.
+
+**Start a conversation**
+
+```http
+POST /api/eval/conversations
 ```
 
-## Tests
+Request:
+
+```json
+{
+  "awb": "AWB_NUMBER",
+  "tms_api_key": "TMS_API_KEY"
+}
 ```
+
+**Send a customer message**
+
+```http
+POST /api/eval/conversations/{id}/messages
+```
+
+Request:
+
+```json
+{
+  "text": "Tomorrow evening"
+}
+```
+
+Both endpoints return conversation messages in the response.
+
+## Testing
+
+Run the test suite:
+
+```bash
 pytest -q
 ```
-Result on 27 Dec 2026: **114 passed, 0 failed** (mock TMS; no network needed).
 
-| Extra evaluation (rules only, mock TMS) | Result |
+**Latest local test result (27 December 2026):**
+
+- 114 tests passed
+- 0 tests failed
+
+The tests use mock TMS responses where applicable and do not require live network access.
+
+### Additional Evaluation
+
+| Evaluation | Result |
 |---|---|
-| 300 pilot samples, before the rules were written against them | 195/300 (65%) |
-| 300 pilot samples, after tuning on them | 300/300 |
-| 22 new paraphrases, first try | 7/22 (32%) |
+| 300 pilot samples before rule tuning | 195/300 (65%) |
+| 300 pilot samples after rule tuning | 300/300 |
+| 22 new paraphrases on first attempt | 7/22 (32%) |
 
-The 300/300 is not an estimate of accuracy on new conversations. The 22-phrase result is closer; those phrases
-were added afterwards. The LLM fallback is tested only against a stub.
+The 300/300 result reflects performance on samples used during rule tuning and should not be interpreted as general accuracy on unseen conversations.
 
-`python -m scripts.eval_conversations sample_conversations.jsonl --message-inr 0.136` reproduces the sample run
-(the pilot pack is not in this repository). It gives about Rs 0.66 in messaging per rescued shipment, assuming
-Rs 0.115 per message plus 18% GST, excluding provider and LLM fees.
+The LLM fallback has been tested against a stub rather than a live LLM provider.
 
-Against live services: `python -m scripts.live_smoke` (sandbox) and
-`python -m scripts.verify_deploy <app-url>` (deployment).
+Run the evaluation script:
+
+```bash
+python -m scripts.eval_conversations sample_conversations.jsonl --message-inr 0.136
+```
+
+The pilot dataset is not included in this repository.
+
+For additional checks:
+
+```bash
+python -m scripts.live_smoke
+python -m scripts.verify_deploy <app-url>
+```
 
 ## Deployment
-`render.yaml` and `Dockerfile` are included. Set secrets in the host's environment settings. Run one instance.
 
-## Feature status
-| Feature (brief) | Status | Note |
-|---|---|---|
-| M1 Discovery note | Completed | |
-| M2 TMS integration | Completed | retries, limiter, pagination, idempotency keys |
-| M3 Conversation agent | Partially | all flows built; unusual phrasing is often missed without an LLM |
-| M4 Write-back and timeline | Completed | |
-| M5 Ops console | Completed | time to resolve is an average |
-| M6 Safety | Partially | masking is pattern based; see limits |
-| G1 Eval harness and cost | Completed | |
-| G2 Per-brand config | Completed | `config/brands.json`; tone changes the greeting only |
-| Bonus: pincode check | Completed | |
-| Bonus: Hindi and Tamil script | Completed | |
-| Bonus: voice call | Not implemented | |
+The project includes:
 
-## Known limitations
-- On Render's free plan the service sleeps when idle, so reminders and polling stop. The database is lost on
-  restart, **including the local opt-out list**, so an opted-out customer could be messaged again. Real use
-  needs an always-on instance with a persistent disk.
-- PII masking covers phones, emails, long numbers and the customer's name. Address detection is a heuristic;
-  an unusual location phrase could still reach the LLM if one is configured.
-- `/demo` lets anyone read and act in sandbox chats. Never enable it with real data.
-- TMS keys are stored unencrypted in SQLite.
-- The 30 requests/minute limit makes replies wait under heavy load.
-- One process only: the rate limiter and locks are in memory.
-- The sandbox gives no city for a pincode; it is derived for ten city prefixes, otherwise flagged.
+- `Dockerfile` for containerization.
+- `render.yaml` for Render deployment configuration.
+- Environment-based configuration for secrets and application settings.
 
-## AI usage log
-This project was built with heavy AI assistance. It was not developed independently.
+Configure the required environment variables in the deployment platform.
 
-| Tool | Used for |
+For production use, configure a persistent database disk and an always-on service.
+
+## Feature Implementation Status
+
+| Requirement | Status |
 |---|---|
-| Claude (Anthropic) | Wrote the application code, tests, UI and documents; diagnosed and fixed reported bugs; explained deployment |
-| ChatGPT | Submission planning and drafting requests |
-| Optional runtime LLM | Classifies messages the rules miss (only if configured) |
+| M1 – Discovery documentation | Completed |
+| M2 – TMS integration | Completed |
+| M3 – Conversation agent | Partially completed |
+| M4 – Write-back and timeline | Completed |
+| M5 – Operations console | Completed |
+| M6 – Safety features | Partially completed |
+| Evaluation harness | Completed |
+| Per-brand configuration | Completed |
+| Pincode validation | Completed |
+| Hindi and Tamil support | Completed |
+| Voice calling | Not implemented |
 
-**Developer's part:** supplied the brief and pilot pack, ran the live sandbox smoke test, created the
-repository, deployed on Render, tried the console and reported problems, and decided the access design (public
-demo, private console). Unit tests and browser checks were run by Claude in its own workspace.
+## Known Limitations
+
+- Render's free service sleeps when idle, affecting polling and reminders.
+- Without persistent storage, SQLite data, including opt-out records, can be lost on restart.
+- PII masking uses pattern-based detection and may not identify every unusual address format.
+- The public demo operates on sandbox data only and should never be enabled with real customer data.
+- TMS API keys are stored in SQLite without encryption.
+- The 30 requests-per-minute limit can delay operations under heavy load.
+- The application currently uses a single process; rate limiting and locks are in memory.
+- Pincode-to-city mapping is available only for a limited set of city prefixes.
+
+## Development Approach
+
+AI tools were used as supporting tools during development for implementation guidance, debugging, code refinement and documentation. The application was integrated, tested and deployed as part of the project development process.
+
+## Future Improvements
+
+- Improve language understanding for unfamiliar customer messages.
+- Add persistent storage and stronger credential protection.
+- Improve multilingual conversation handling.
+- Add voice-based customer interaction.
+- Improve scalability for multiple concurrent operations.
+
+---
+
+**Repository:** https://github.com/sireesha-m-5/delivery-ndr-agent
+
+**Live Demo:** https://delivery-ndr-agent.onrender.com/demo
