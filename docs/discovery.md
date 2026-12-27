@@ -40,7 +40,7 @@ refunds or discounts, more than one server, delivery-outcome attribution.
 |---|---|
 | A retried reschedule puts a parcel in a courier's run twice | same Idempotency-Key on every retry |
 | Webhook drops events | polling stays on; duplicates ignored |
-| 30 requests/min per key; TMS returns 500s | limiter, backoff, pending-write retry; one request starts 50 chats |
+| 30 requests/min per key; TMS returns 500s | limiter, backoff, pending-write retry; NDR records carry enough to start 50 chats from one request |
 | Unusual phrasing is misread | confirm before every write; LLM fallback; human takeover |
 | "Not ordered" is sometimes a family member's order | confirm once; if they insist, RTO without arguing |
 | Phone or address reaches a third-party AI log | masking; address messages are never sent |

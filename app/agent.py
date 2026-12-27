@@ -56,7 +56,9 @@ class Agent:
             raise LookupError("no NDR for that AWB")
         info = dict(ndr)
         address = pick(info, "address", "delivery_address", default=None)
-        name = pick(info, "customer_name", "name")
+        customer = info.get("customer") if isinstance(info.get("customer"), dict) else {}
+        name = pick(info, "customer_name", "name", default=customer.get("name", ""))
+        # Only call the shipment API if the NDR lacks something: each call costs 1 of 30 per minute.
         if not address or not name:
             try:
                 ship = await tms.shipment(awb)
@@ -65,7 +67,7 @@ class Agent:
                 name = pick(info, "customer_name", "name")
             except TMSError as e:
                 log.warning("shipment lookup failed: %s", e)
-        customer = info.get("customer") if isinstance(info.get("customer"), dict) else {}
+        customer = info.get("customer") if isinstance(info.get("customer"), dict) else customer
         name = name or customer.get("name", "")
         phone = pick(info, "phone", "customer_phone", default=customer.get("phone", ""))
         brand_id = str(pick(info, "brand_id", "brand", "brand_name", default="default"))

@@ -16,6 +16,7 @@ tbody tr{cursor:pointer}tbody tr:hover,tr.sel{background:#eef4ff}
 .m{padding:6px 9px;border-radius:8px;margin:4px 0;background:#eef0f4;white-space:pre-wrap;overflow-wrap:anywhere}
 .m.customer{background:#d9fdd3;margin-left:30px}.m.operator{background:#fff1cc}
 #tl{font-size:12px;color:#566273;overflow-wrap:anywhere}
+body:not(.in) #metrics,body:not(.in) main,body:not(.in) #awb,body:not(.in) #start,body:not(.in) #poll,body:not(.in) #logout,body.in #token,body.in #login{display:none!important}
 </style></head><body>
 <header><h1>NDR ops console</h1><input id="token" type="password" placeholder="Console token"><button id="login">Sign in</button><button id="logout">Sign out</button><input id="awb" placeholder="AWB"><button id="start">Start chat</button><button id="poll">Pull open NDRs</button></header>
 <div id="status" role="status" style="padding:10px 16px 0;font-weight:600">Enter your console token and press Sign in.</div>
@@ -26,13 +27,13 @@ tbody tr{cursor:pointer}tbody tr:hover,tr.sel{background:#eef4ff}
 <input id="reply" placeholder="Reply as operator" style="flex:1"><button id="send">Send</button></div><h4>Timeline</h4><div id="tl"></div></section></main>
 <script>
 const $=id=>document.getElementById(id);let token=sessionStorageGet(),sel=null;
-function sessionStorageGet(){try{const h=new URLSearchParams(location.hash.slice(1)).get('token');
-if(h){history.replaceState(null,'',location.pathname);try{localStorage.setItem('t',h)}catch{}return h}
-return localStorage.getItem('t')||''}catch{return''}}
+function sessionStorageGet(){try{localStorage.removeItem('t');const h=new URLSearchParams(location.hash.slice(1)).get('token');
+if(h){history.replaceState(null,'',location.pathname);try{sessionStorage.setItem('t',h)}catch{}return h}
+return sessionStorage.getItem('t')||''}catch{return''}}
 async function api(path,opt={}){let r;
 try{r=await fetch('/api/console/'+path,{...opt,signal:AbortSignal.timeout(90000),headers:{'x-console-token':token,'content-type':'application/json'}})}
 catch(e){throw Error(e.name==='TimeoutError'?'The server took too long to answer. Try again.':'Could not reach the server. It may be waking up; try again in a minute.')}
-if(r.status===401)throw Error(token?'Wrong console token. Use the CONSOLE_TOKEN value from your host settings.':'Enter your console token and press Sign in.');
+if(r.status===401){document.body.classList.remove('in');sel=null;$('rows').replaceChildren();$('chat').replaceChildren();$('tl').replaceChildren();throw Error(token?'Wrong console token. Use the CONSOLE_TOKEN value from your host settings.':'Enter your console token and press Sign in.')}
 const body=await r.json().catch(()=>null);
 if(!r.ok){const d=body&&body.detail;throw Error(typeof d==='string'?d:Array.isArray(d)?d.map(x=>x.msg).join('; '):'Server error (HTTP '+r.status+').')}
 if(body===null)throw Error('The server sent an invalid reply.');return body}
@@ -50,12 +51,13 @@ $('rows').replaceChildren(...rows.map(r=>{const tr=el('tr','',r.id===sel?'sel':'
 if(sel){const c=await api('conversations/'+sel);$('head').textContent=`${c.awb} · ${c.phone} · ${c.status} · ID ${c.id}`;
 $('chat').replaceChildren(...c.messages.map(x=>el('div',x.text,'m '+x.sender)));$('actions').hidden=false;$('link').href='/chat/'+sel;
 $('tl').replaceChildren(...c.timeline.map(e=>el('div',`${new Date(e.ts*1000).toLocaleString()} · ${e.type} ${e.detail}`)))}
-if(failed){failed=false;say('Connected.')}
+document.body.classList.add('in');
+if(failed){failed=false;say('Signed in.')}
 }catch(e){failed=true;say(e.message)}}
 async function act(fn){const buttons=[$('start'),$('poll'),$('take'),$('release'),$('send')];buttons.forEach(b=>b.disabled=true);say('Working…');
 try{const out=await fn();$('status').replaceChildren(...[].concat(out||'Done.'))}catch(e){say(e.message)}finally{buttons.forEach(b=>b.disabled=false)}refresh()}
-$('login').onclick=()=>{token=$('token').value.trim();try{localStorage.setItem('t',token)}catch{}failed=true;say(token?'Signing in…':'Enter your console token and press Sign in.');refresh()};
-$('logout').onclick=()=>{try{localStorage.removeItem('t')}catch{}location.replace(location.pathname);if(!location.hash)location.reload()};
+$('login').onclick=()=>{token=$('token').value.trim();try{sessionStorage.setItem('t',token)}catch{}failed=true;say(token?'Signing in…':'Enter your console token and press Sign in.');refresh()};
+$('logout').onclick=()=>{try{sessionStorage.removeItem('t')}catch{}location.replace(location.pathname);if(!location.hash)location.reload()};
 $('token').onkeydown=e=>{if(e.key==='Enter')$('login').onclick()};
 $('take').onclick=()=>act(async()=>{await api(`conversations/${sel}/takeover`,{method:'POST'});return 'You have taken over this chat.'});
 $('release').onclick=()=>act(async()=>{await api(`conversations/${sel}/takeover?release=true`,{method:'POST'});return 'Handed back to the agent.'});
